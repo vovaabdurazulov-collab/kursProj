@@ -6,7 +6,9 @@ import model.ProgrammingLanguage;
 
 import java.sql.*;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public class FavoriteDAO {
 
@@ -106,5 +108,29 @@ public class FavoriteDAO {
         }
 
         return languages;
+    }
+
+    public Set<Integer> getFavoriteIds(int userId)
+            throws SQLException {
+
+        Set<Integer> favoriteIds = new HashSet<>();
+
+        String sql =
+                "SELECT language_id FROM favorites WHERE user_id = ?";
+
+        try (Connection con = DatabaseConnection.getConnection();
+             PreparedStatement ps = con.prepareStatement(sql)) {
+
+            ps.setInt(1, userId);
+
+            try (ResultSet rs = ps.executeQuery()) {
+
+                while (rs.next()) {
+                    favoriteIds.add(rs.getInt("language_id"));
+                }
+            }
+        }
+
+        return favoriteIds;
     }
 }

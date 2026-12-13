@@ -2,12 +2,12 @@
 package ui.game;
 
 import model.game.GameResearch;
-import model.game.GameResource;
 import service.game.ResearchService;
 
 import javax.swing.*;
 import java.awt.*;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
 
 public class ResearchPanel extends BasePanel {
 
@@ -15,7 +15,6 @@ public class ResearchPanel extends BasePanel {
     private final JPanel researchList;
 
     public ResearchPanel(int userId) {
-
         super(userId, "ТЕХНОЛОГИИ И ИССЛЕДОВАНИЯ");
 
         researchService = new ResearchService();
@@ -24,9 +23,7 @@ public class ResearchPanel extends BasePanel {
         researchList.setLayout(
                 new BoxLayout(researchList, BoxLayout.Y_AXIS)
         );
-        researchList.setBackground(
-                new Color(30, 34, 42)
-        );
+        researchList.setBackground(new Color(30, 34, 42));
 
         JScrollPane scrollPane = new JScrollPane(researchList);
         scrollPane.setBorder(null);
@@ -34,18 +31,20 @@ public class ResearchPanel extends BasePanel {
                 new Color(30, 34, 42)
         );
 
-        content.add(scrollPane, BorderLayout.CENTER);
+        setContent(scrollPane);
 
-        refreshData();
-    }
-
-    @Override
-    protected JComponent createContent() {
-        return researchList;
+        updateContent();
     }
 
     @Override
     protected void updateContent() {
+
+        if (loadingResearch) {
+            return;
+        }
+
+        loadingResearch = true;
+        setStatus("Загрузка исследований...");
 
         new SwingWorker<List<GameResearch>, Void>() {
 
@@ -59,20 +58,33 @@ public class ResearchPanel extends BasePanel {
             @Override
             protected void done() {
 
+                loadingResearch = false;
+
                 try {
                     updateResearchList(get());
-                } catch (Exception e) {
-                    setStatus("Ошибка загрузки исследований");
-                    e.printStackTrace();
+                    setStatus("Исследования синхронизированы");
+
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    setStatus("Загрузка прервана");
+
+                } catch (ExecutionException e) {
+                    Throwable cause = e.getCause();
+
+                    cause.printStackTrace();
+
+                    setStatus(cause != null
+                            ? cause.getMessage()
+                            : "Ошибка загрузки исследований");
                 }
             }
 
         }.execute();
     }
 
-    private void updateResearchList(
-            List<GameResearch> researches
-    ) {
+    private boolean loadingResearch = false;
+
+    private void updateResearchList(List<GameResearch> researches) {
 
         researchList.removeAll();
 
@@ -89,13 +101,8 @@ public class ResearchPanel extends BasePanel {
 
             for (GameResearch research : researches) {
 
-                researchList.add(
-                        createResearchCard(research)
-                );
-
-                researchList.add(
-                        Box.createVerticalStrut(10)
-                );
+                researchList.add(createResearchCard(research));
+                researchList.add(Box.createVerticalStrut(10));
             }
         }
 
@@ -106,16 +113,14 @@ public class ResearchPanel extends BasePanel {
     private JPanel createResearchCard(GameResearch research) {
 
         JPanel card = new JPanel(new BorderLayout(10, 8));
-        card.setBackground(new Color(45, 51, 62));
+        card.setBackground(new Color(26, 40, 62));
         card.setBorder(
                 BorderFactory.createEmptyBorder(12, 12, 12, 12)
         );
 
         JLabel name = new JLabel(research.getName());
         name.setForeground(Color.WHITE);
-        name.setFont(
-                new Font("Arial", Font.BOLD, 16)
-        );
+        name.setFont(new Font("Arial", Font.BOLD, 16));
 
         JLabel description = new JLabel(
                 research.getDescription()
@@ -126,7 +131,7 @@ public class ResearchPanel extends BasePanel {
                 "Уровень: " + research.getLevel()
                         + " / " + research.getMaxLevel()
         );
-        level.setForeground(new Color(120, 190, 255));
+        level.setForeground(new Color(85, 200, 255));
 
         JPanel information = new JPanel();
         information.setOpaque(false);
@@ -149,9 +154,7 @@ public class ResearchPanel extends BasePanel {
             actionButton.setText("ИССЛЕДУЕТСЯ");
             actionButton.setEnabled(false);
 
-        } else if (
-                research.getLevel() >= research.getMaxLevel()
-        ) {
+        } else if (research.getLevel() >= research.getMaxLevel()) {
 
             actionButton.setText("ИЗУЧЕНО");
             actionButton.setEnabled(false);
@@ -165,6 +168,10 @@ public class ResearchPanel extends BasePanel {
             );
         }
 
+        actionButton.setBackground(new Color(20, 110, 160));
+        actionButton.setForeground(Color.WHITE);
+        actionButton.setFocusPainted(false);
+
         card.add(actionButton, BorderLayout.SOUTH);
 
         return card;
@@ -177,8 +184,7 @@ public class ResearchPanel extends BasePanel {
         new SwingWorker<Boolean, Void>() {
 
             @Override
-            protected Boolean doInBackground()
-                    throws Exception {
+            protected Boolean doInBackground() throws Exception {
 
                 return researchService.startResearch(
                         userId,
@@ -199,12 +205,22 @@ public class ResearchPanel extends BasePanel {
                         );
                     }
 
-                    refreshData();
+                    updateContent();
 
-                } catch (Exception e) {
+                } catch (InterruptedException e) {
 
-                    setStatus("Ошибка запуска исследования");
-                    e.printStackTrace();
+                    Thread.currentThread().interrupt();
+                    setStatus("Запуск исследования прерван");
+
+                } catch (ExecutionException e) {
+
+                    Throwable cause = e.getCause();
+
+                    cause.printStackTrace();
+
+                    setStatus(cause != null
+                            ? cause.getMessage()
+                            : "Ошибка запуска исследования");
                 }
             }
 

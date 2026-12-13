@@ -7,14 +7,14 @@ import java.sql.SQLException;
 public class DatabaseConnection {
 
     private static final String URL =
-            "jdbc:mysql://192.168.1.102:3306/programming_reference"
-                    + "?useSSL=false"
-                    + "&allowPublicKeyRetrieval=true"
+            "jdbc:mysql://gateway01.ap-northeast-1.prod.aws.tidbcloud.com:4000/programming_reference"
+                    + "?sslMode=VERIFY_IDENTITY"
                     + "&serverTimezone=UTC"
                     + "&characterEncoding=UTF-8";
-    private static final String USER = "appuser";
 
-    private static final String PASSWORD = "StrongPassword123!";
+    private static final String USER = "4Hkv1WqfUBjB7M3.root";
+
+    private static final String PASSWORD = "xCF3iWql3uyOnLX2";
 
     public static Connection getConnection()
             throws SQLException {

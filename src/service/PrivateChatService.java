@@ -1,3 +1,4 @@
+
 package service;
 
 import dao.PrivateChatDAO;
@@ -7,15 +8,17 @@ import model.User;
 
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Map;
 
 public class PrivateChatService {
 
-    private final PrivateChatDAO dao =
-            new PrivateChatDAO();
+    private static final int MESSAGE_PAGE_SIZE = 30;
 
-    private final UserDAO userDAO =
-            new UserDAO();
+    private final PrivateChatDAO dao = new PrivateChatDAO();
+    private final UserDAO userDAO = new UserDAO();
 
+
+    // Получение контактов
     public List<User> getContacts(User currentUser)
             throws SQLException {
 
@@ -29,6 +32,8 @@ public class PrivateChatService {
         return users;
     }
 
+
+    // Получение ID диалога
     public int getConversationId(
             User currentUser,
             User contact
@@ -36,6 +41,7 @@ public class PrivateChatService {
 
         if (currentUser == null || contact == null
                 || currentUser.getId() == contact.getId()) {
+
             throw new IllegalArgumentException(
                     "Некорректные участники диалога"
             );
@@ -47,6 +53,8 @@ public class PrivateChatService {
         );
     }
 
+
+    // Отправка сообщения
     public boolean sendMessage(
             User sender,
             User receiver,
@@ -59,14 +67,12 @@ public class PrivateChatService {
         }
 
         if (message == null || message.trim().isEmpty()
-                || message.length() > 2000) {
+                || message.trim().length() > 2000) {
             return false;
         }
 
-        int conversationId = getConversationId(
-                sender,
-                receiver
-        );
+        int conversationId =
+                getConversationId(sender, receiver);
 
         return dao.sendMessage(
                 conversationId,
@@ -76,43 +82,70 @@ public class PrivateChatService {
         );
     }
 
-    public List<PrivateMessage> getConversation(
-            User user,
-            User contact
+
+    // Первоначальная загрузка последних 30 сообщений
+    public List<PrivateMessage> getLatestMessages(
+            int conversationId
     ) throws SQLException {
 
-        int conversationId = getConversationId(user, contact);
-
-        return dao.getConversation(conversationId);
-    }
-
-    public void markAsRead(
-            User user,
-            User contact
-    ) throws SQLException {
-
-        int conversationId = getConversationId(user, contact);
-
-        dao.markMessagesAsRead(
+        return dao.getLatestMessages(
                 conversationId,
-                user.getId()
+                MESSAGE_PAGE_SIZE
         );
     }
 
-    public int getUnreadCount(
-            User user,
-            User contact
+
+    // Загрузка предыдущих 30 сообщений
+    public List<PrivateMessage> getOlderMessages(
+            int conversationId,
+            int oldestMessageId
     ) throws SQLException {
 
-        int conversationId = getConversationId(user, contact);
+        return dao.getOlderMessages(
+                conversationId,
+                oldestMessageId,
+                MESSAGE_PAGE_SIZE
+        );
+    }
+    // Загрузка новых сообщений после последнего загруженного ID
+    public List<PrivateMessage> getNewMessages(
+            int conversationId,
+            int lastMessageId
+    ) throws SQLException {
+
+        return dao.getNewMessages(
+                conversationId,
+                lastMessageId
+        );
+    }
+
+    // Отметить входящие сообщения как прочитанные
+    public void markAsRead(
+            int conversationId,
+            int userId
+    ) throws SQLException {
+
+        dao.markMessagesAsRead(
+                conversationId,
+                userId
+        );
+    }
+
+
+    // Количество непрочитанных сообщений
+    public int getUnreadCount(
+            int userId,
+            int conversationId
+    ) throws SQLException {
 
         return dao.getUnreadCount(
-                user.getId(),
+                userId,
                 conversationId
         );
     }
 
-    // Удаление сообщения
+
+    // Удаление собственного сообщения
     public boolean deleteMessage(
             User user,
             PrivateMessage message
@@ -122,7 +155,6 @@ public class PrivateChatService {
             return false;
         }
 
-        // Можно удалять только собственные сообщения
         if (message.getSenderId() != user.getId()) {
             return false;
         }
@@ -134,6 +166,16 @@ public class PrivateChatService {
     }
 
 
+    // Счётчики непрочитанных сообщений всех диалогов
+    public Map<Integer, Integer> getUnreadCounts(User user)
+            throws SQLException {
 
+        if (user == null) {
+            throw new IllegalArgumentException(
+                    "Пользователь не указан"
+            );
+        }
 
+        return dao.getUnreadCounts(user.getId());
+    }
 }

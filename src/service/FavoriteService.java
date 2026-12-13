@@ -7,6 +7,7 @@ import model.ProgrammingLanguage;
 
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Set;
 
 public class FavoriteService {
 
@@ -55,5 +56,15 @@ public class FavoriteService {
         checkUser(user);
 
         return dao.getFavorites(user.getId());
+    }
+
+    public Set<Integer> getFavoriteIds(User user)
+            throws SQLException {
+
+        if (user == null || !user.isActive()) {
+            throw new SecurityException("Нет доступа!");
+        }
+
+        return dao.getFavoriteIds(user.getId());
     }
 }

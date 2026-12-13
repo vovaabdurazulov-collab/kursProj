@@ -56,15 +56,25 @@ public class PrivateChatPanel extends JPanel {
 
     private Timer refreshTimer;
 
-    private boolean loading = false;
-
     private User selectedUser;
 
+    private int conversationId = -1;
+
     private int lastMessageId = -1;
+    private int oldestMessageId = Integer.MAX_VALUE;
+
+    private boolean loading = false;
+    private boolean loadingInitial = false;
+    private boolean loadingOlder = false;
+    private boolean hasMoreMessages = true;
+
+    private final List<PrivateMessage> loadedMessages = new ArrayList<>();
 
     private final SimpleDateFormat timeFormat =
             new SimpleDateFormat("dd.MM.yyyy HH:mm");
 
+    private java.util.Map<Integer, Integer> unreadCache =
+            new java.util.concurrent.ConcurrentHashMap<>();
     public PrivateChatPanel(User user) {
 
         this.user = user;
@@ -78,15 +88,10 @@ public class PrivateChatPanel extends JPanel {
 
         loadContacts();
 
-        refreshTimer = new Timer(
-                2500,
-                e -> {
-
-                    refreshConversation();
-
-                    refreshUnreadCounters();
-                }
-        );
+        refreshTimer = new Timer(7000, e -> {
+            refreshConversation();
+            loadUnreadCounters();
+        });
     }
 
     // Создание интерфейса
@@ -246,16 +251,9 @@ public class PrivateChatPanel extends JPanel {
 
                         panel.add(nameLabel, BorderLayout.CENTER);
 
-                        int unread = 0;
-
-                        try {
-                            unread = chatService.getUnreadCount(
-                                    user,
-                                    contact
-                            );
-                        } catch (Exception e) {
-                            e.printStackTrace();
-                        }
+                        int unread = unreadCache.getOrDefault(
+                                contact.getId(), 0
+                        );
 
                         if (unread > 0) {
 
@@ -297,22 +295,31 @@ public class PrivateChatPanel extends JPanel {
 
                 User contact = usersList.getSelectedValue();
 
-                if (contact != null) {
+                if (contact != null && contact != selectedUser) {
 
                     selectedUser = contact;
 
+                    conversationRequestId++;
+
+                    conversationId = -1;
                     lastMessageId = -1;
+                    oldestMessageId = Integer.MAX_VALUE;
+
+                    loading = false;
+                    loadingInitial = false;
+                    loadingOlder = false;
+                    hasMoreMessages = true;
+
                     lastMessagesState = "";
+                    loadedMessages.clear();
 
                     messagesPanel.removeAll();
                     messagesPanel.revalidate();
                     messagesPanel.repaint();
 
-                    chatTitle.setText(
-                            "Чат с " + contact.getUsername()
-                    );
+                    chatTitle.setText("Чат с " + contact.getUsername());
 
-                    refreshConversation();
+                    loadInitialMessages();
                 }
             }
         });
@@ -380,7 +387,18 @@ public class PrivateChatPanel extends JPanel {
         messagesScroll.setBorder(null);
         messagesScroll.getViewport().setBackground(BACKGROUND);
         messagesScroll.getVerticalScrollBar().setUnitIncrement(18);
+        messagesScroll.getVerticalScrollBar().addAdjustmentListener(e -> {
 
+            if (e.getValue() <= 40
+                    && !loadingOlder
+                    && !loadingInitial
+                    && hasMoreMessages
+                    && conversationId != -1
+                    && !loadedMessages.isEmpty()) {
+
+                loadOlderMessages();
+            }
+        });
 
         // Нижняя панель отправки
         // Нижняя панель отправки
@@ -549,15 +567,31 @@ public class PrivateChatPanel extends JPanel {
     }
 
     // Обновление переписки
+
     private void refreshConversation() {
 
-        if (selectedUser == null) {
+        if (loading
+                || loadingInitial
+                || conversationId == -1
+                || selectedUser == null) {
             return;
         }
 
-        User contact = selectedUser;
+        loading = true;
 
-        int requestId = ++conversationRequestId;
+        User contact = selectedUser;
+        int requestId = conversationRequestId;
+        int currentConversationId = conversationId;
+        int cursor = lastMessageId;
+
+        JScrollBar bar = messagesScroll.getVerticalScrollBar();
+
+        boolean wasAtBottom =
+                bar.getValue() + bar.getVisibleAmount()
+                        >= bar.getMaximum() - 30;
+
+        int oldY = messagesScroll.getViewport().getViewPosition().y;
+        int oldHeight = messagesPanel.getPreferredSize().height;
 
         SwingWorker<List<PrivateMessage>, Void> worker =
                 new SwingWorker<>() {
@@ -566,48 +600,65 @@ public class PrivateChatPanel extends JPanel {
                     protected List<PrivateMessage> doInBackground()
                             throws Exception {
 
-                        chatService.markAsRead(user, contact);
+                        // Отмечаем входящие сообщения прочитанными
+                        chatService.markAsRead(
+                                currentConversationId,
+                                user.getId()
+                        );
 
-                        return chatService.getConversation(user, contact);
+                        return chatService.getNewMessages(
+                                currentConversationId,
+                                cursor
+                        );
                     }
 
                     @Override
                     protected void done() {
 
-                        // Игнорируем устаревшие запросы
-                        if (requestId != conversationRequestId) {
-                            return;
-                        }
+                        loading = false;
 
-                        if (!isDisplayable() || selectedUser != contact) {
+                        if (requestId != conversationRequestId
+                                || selectedUser != contact
+                                || !isDisplayable()) {
                             return;
                         }
 
                         try {
 
-                            List<PrivateMessage> messages = get();
+                            List<PrivateMessage> newMessages = get();
 
-                            String newState = getMessagesState(messages);
-
-                            if (newState.equals(lastMessagesState)) {
+                            if (newMessages.isEmpty()) {
                                 return;
                             }
 
-                            lastMessagesState = newState;
+                            for (PrivateMessage message : newMessages) {
 
-                            displayMessages(messages);
+                                if (message.getId() > lastMessageId) {
+                                    loadedMessages.add(message);
+                                    lastMessageId = message.getId();
+                                }
+                            }
+
+                            if (!loadedMessages.isEmpty()) {
+                                lastMessageId =
+                                        loadedMessages.get(loadedMessages.size() - 1).getId();
+                            }
+
+                            lastMessagesState = getMessagesState(loadedMessages);
+
+                            displayMessages(
+                                    loadedMessages,
+                                    wasAtBottom,
+                                    oldY,
+                                    oldHeight
+                            );
+
                             refreshUnreadCounters();
+                            loadUnreadCounters();
 
                         } catch (Exception e) {
 
                             e.printStackTrace();
-
-                            JOptionPane.showMessageDialog(
-                                    PrivateChatPanel.this,
-                                    "Не удалось обновить переписку!",
-                                    "Ошибка",
-                                    JOptionPane.ERROR_MESSAGE
-                            );
                         }
                     }
                 };
@@ -615,19 +666,16 @@ public class PrivateChatPanel extends JPanel {
         worker.execute();
     }
 
+
     // Отображение сообщений
-    private void displayMessages(List<PrivateMessage> messages) {
 
-        JScrollBar bar = messagesScroll.getVerticalScrollBar();
+    private void displayMessages(
+            List<PrivateMessage> messages,
+            boolean scrollToBottom,
+            int oldY,
+            int oldHeight) {
+
         JViewport viewport = messagesScroll.getViewport();
-
-        // Сохраняем текущую позицию прокрутки
-        Point oldPosition = viewport.getViewPosition();
-
-        // Проверяем, находился ли пользователь в самом низу
-        boolean wasAtBottom =
-                bar.getValue() + bar.getVisibleAmount()
-                        >= bar.getMaximum() - 30;
 
         messagesPanel.removeAll();
 
@@ -658,27 +706,35 @@ public class PrivateChatPanel extends JPanel {
 
         SwingUtilities.invokeLater(() -> {
 
-            // Получаем актуальные размеры после перерисовки
             Dimension viewSize = viewport.getViewSize();
             Dimension extentSize = viewport.getExtentSize();
 
-            int maxY = Math.max(0, viewSize.height - extentSize.height);
+            int maxY = Math.max(
+                    0,
+                    viewSize.height - extentSize.height
+            );
 
             int newY;
 
-            if (wasAtBottom) {
-                // Если пользователь был внизу — остаёмся внизу
+            if (scrollToBottom) {
+
                 newY = maxY;
+
             } else {
-                // Иначе возвращаем прежнюю позицию
-                newY = Math.min(oldPosition.y, maxY);
+
+                int newHeight = messagesPanel.getPreferredSize().height;
+
+                int heightDifference = newHeight - oldHeight;
+
+                newY = oldY + heightDifference;
+
+                newY = Math.max(0, Math.min(newY, maxY));
             }
 
-            viewport.setViewPosition(
-                    new Point(oldPosition.x, newY)
-            );
+            viewport.setViewPosition(new Point(0, newY));
         });
     }
+
     // Отправка сообщения
     private void sendMessage() {
 
@@ -1056,58 +1112,89 @@ public class PrivateChatPanel extends JPanel {
     }
 
     // Удаление сообщения
+
     private void deletePrivateMessage(PrivateMessage message) {
 
-        SwingWorker<Boolean, Void> worker =
-                new SwingWorker<>() {
+        SwingWorker<Boolean, Void> worker = new SwingWorker<>() {
 
-                    @Override
-                    protected Boolean doInBackground() throws Exception {
+            @Override
+            protected Boolean doInBackground() throws Exception {
+                return chatService.deleteMessage(user, message);
+            }
 
-                        return chatService.deleteMessage(
-                                user,
-                                message
+            @Override
+            protected void done() {
+
+                try {
+
+                    if (get()) {
+
+                        JScrollBar bar = messagesScroll.getVerticalScrollBar();
+
+                        boolean wasAtBottom =
+                                bar.getValue() + bar.getVisibleAmount()
+                                        >= bar.getMaximum() - 30;
+
+                        int oldY = messagesScroll.getViewport()
+                                .getViewPosition().y;
+
+                        int oldHeight = messagesPanel
+                                .getPreferredSize().height;
+
+                        loadedMessages.removeIf(
+                                m -> m.getId() == message.getId()
+                        );
+
+                        if (!loadedMessages.isEmpty()) {
+
+                            oldestMessageId =
+                                    loadedMessages.get(0).getId();
+
+                            lastMessageId =
+                                    loadedMessages.get(loadedMessages.size() - 1).getId();
+
+                        } else {
+
+                            oldestMessageId = Integer.MAX_VALUE;
+                            lastMessageId = -1;
+                        }
+
+                        lastMessagesState = getMessagesState(loadedMessages);
+
+                        displayMessages(
+                                loadedMessages,
+                                wasAtBottom,
+                                oldY,
+                                oldHeight
+                        );
+
+                    } else {
+
+                        JOptionPane.showMessageDialog(
+                                PrivateChatPanel.this,
+                                "Не удалось удалить сообщение!",
+                                "Ошибка",
+                                JOptionPane.ERROR_MESSAGE
                         );
                     }
 
-                    @Override
-                    protected void done() {
+                } catch (Exception e) {
 
-                        try {
+                    e.printStackTrace();
 
-                            if (get()) {
-
-                                // Обновляем переписку
-                                lastMessagesState = "";
-
-                                refreshConversation();
-
-                            } else {
-
-                                JOptionPane.showMessageDialog(
-                                        PrivateChatPanel.this,
-                                        "Не удалось удалить сообщение!",
-                                        "Ошибка",
-                                        JOptionPane.ERROR_MESSAGE
-                                );
-                            }
-
-                        } catch (Exception e) {
-
-                            e.printStackTrace();
-
-                            JOptionPane.showMessageDialog(
-                                    PrivateChatPanel.this,
-                                    "Ошибка при удалении сообщения!",
-                                    "Ошибка",
-                                    JOptionPane.ERROR_MESSAGE
-                            );
-                        }
-                    }
-                };
+                    JOptionPane.showMessageDialog(
+                            PrivateChatPanel.this,
+                            "Ошибка при удалении сообщения!",
+                            "Ошибка",
+                            JOptionPane.ERROR_MESSAGE
+                    );
+                }
+            }
+        };
 
         worker.execute();
     }
+
     private void refreshUnreadCounters() {
 
         if (usersList == null) {
@@ -1229,6 +1316,217 @@ public class PrivateChatPanel extends JPanel {
             messageScroll.revalidate();
             revalidate();
         });
+    }
+
+    private void loadUnreadCounters() {
+
+        new SwingWorker<java.util.Map<Integer, Integer>, Void>() {
+
+            @Override
+            protected java.util.Map<Integer, Integer> doInBackground()
+                    throws Exception {
+
+                return chatService.getUnreadCounts(user);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    unreadCache.clear();
+                    unreadCache.putAll(get());
+
+                    usersList.repaint();
+
+                } catch (Exception e) {
+                    e.printStackTrace();
+                }
+            }
+
+        }.execute();
+    }
+
+    //-------------------------------------------------------------//
+
+    private void loadOlderMessages() {
+
+        if (loadingOlder
+                || !hasMoreMessages
+                || conversationId == -1
+                || loadedMessages.isEmpty()) {
+            return;
+        }
+
+        loadingOlder = true;
+
+        int currentConversationId = conversationId;
+        int cursor = oldestMessageId;
+        int requestId = conversationRequestId;
+        User contact = selectedUser;
+
+        int oldY = messagesScroll.getViewport().getViewPosition().y;
+        int oldHeight = messagesPanel.getPreferredSize().height;
+
+        SwingWorker<List<PrivateMessage>, Void> worker =
+                new SwingWorker<>() {
+
+                    @Override
+                    protected List<PrivateMessage> doInBackground()
+                            throws Exception {
+
+                        return chatService.getOlderMessages(
+                                currentConversationId,
+                                cursor
+                        );
+                    }
+
+                    @Override
+                    protected void done() {
+
+                        loadingOlder = false;
+
+                        if (requestId != conversationRequestId
+                                || selectedUser != contact
+                                || !isDisplayable()) {
+                            return;
+                        }
+
+                        try {
+
+                            List<PrivateMessage> older = get();
+
+                            if (older.isEmpty()) {
+                                hasMoreMessages = false;
+                                return;
+                            }
+
+                            // Защита от повторного добавления сообщений
+                            java.util.Set<Integer> existingIds =
+                                    new java.util.HashSet<>();
+
+                            for (PrivateMessage m : loadedMessages) {
+                                existingIds.add(m.getId());
+                            }
+
+                            List<PrivateMessage> uniqueOlder = new ArrayList<>();
+
+                            for (PrivateMessage m : older) {
+                                if (existingIds.add(m.getId())) {
+                                    uniqueOlder.add(m);
+                                }
+                            }
+
+                            if (uniqueOlder.isEmpty()) {
+                                hasMoreMessages = false;
+                                return;
+                            }
+
+                            loadedMessages.addAll(0, uniqueOlder);
+
+                            oldestMessageId = loadedMessages.get(0).getId();
+
+                            if (older.size() < 30) {
+                                hasMoreMessages = false;
+                            }
+
+                            lastMessagesState = getMessagesState(loadedMessages);
+
+                            displayMessages(
+                                    loadedMessages,
+                                    false,
+                                    oldY,
+                                    oldHeight
+                            );
+
+                        } catch (Exception e) {
+
+                            e.printStackTrace();
+
+                            JOptionPane.showMessageDialog(
+                                    PrivateChatPanel.this,
+                                    "Не удалось загрузить старые сообщения!",
+                                    "Ошибка",
+                                    JOptionPane.ERROR_MESSAGE
+                            );
+                        }
+                    }
+                };
+
+        worker.execute();
+    }
+    private void loadInitialMessages() {
+        if (selectedUser == null || loadingInitial) {
+            return;
+        }
+
+        User contact = selectedUser;
+        int requestId = conversationRequestId;
+
+        loadingInitial = true;
+
+        SwingWorker<InitialChatData, Void> worker = new SwingWorker<>() {
+
+            @Override
+            protected InitialChatData doInBackground() throws Exception {
+                int id = chatService.getConversationId(user, contact);
+
+                chatService.markAsRead(id, user.getId());
+
+                List<PrivateMessage> messages =
+                        chatService.getLatestMessages(id);
+
+                return new InitialChatData(id, messages);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    InitialChatData data = get();
+
+                    if (requestId != conversationRequestId
+                            || selectedUser != contact
+                            || !isDisplayable()) {
+                        return;
+                    }
+
+                    conversationId = data.conversationId;
+                    loadedMessages.clear();
+                    loadedMessages.addAll(data.messages);
+
+                    if (!loadedMessages.isEmpty()) {
+                        oldestMessageId = loadedMessages.get(0).getId();
+                        lastMessageId = loadedMessages.get(
+                                loadedMessages.size() - 1
+                        ).getId();
+                    }
+
+                    hasMoreMessages =
+                            loadedMessages.size() == 30;
+
+                    displayMessages(loadedMessages, true, 0, 0);
+
+                    loadUnreadCounters();
+
+                } catch (Exception ex) {
+                    ex.printStackTrace();
+                } finally {
+                    if (requestId == conversationRequestId) {
+                        loadingInitial = false;
+                    }
+                }
+            }
+        };
+
+        worker.execute();
+    }
+    private static class InitialChatData {
+        int conversationId;
+        List<PrivateMessage> messages;
+
+        InitialChatData(int conversationId,
+                        List<PrivateMessage> messages) {
+            this.conversationId = conversationId;
+            this.messages = messages;
+        }
     }
 
 }

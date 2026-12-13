@@ -82,16 +82,6 @@ public class AccountSettingsPanel extends JPanel {
 
         main.add(Box.createVerticalStrut(18));
 
-        // Роль
-        addLabel(main, "Ваша роль");
-
-        JTextField roleField = new JTextField(user.getRole());
-        roleField.setEditable(false);
-        styleField(roleField);
-        main.add(roleField);
-
-        main.add(Box.createVerticalStrut(25));
-
         // Новый пароль
         addLabel(main, "Новый пароль");
 

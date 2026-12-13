@@ -22,122 +22,93 @@ public abstract class BasePanel extends JPanel {
     protected JPanel content;
 
     protected BasePanel(int userId, String title) {
+        if (userId <= 0) {
+            throw new IllegalArgumentException("Некорректный ID игрока: " + userId);
+        }
+
 
         this.userId = userId;
         this.gameService = new GameService();
 
-        setLayout(new BorderLayout(10, 10));
-        setBorder(new EmptyBorder(15, 15, 15, 15));
-        setBackground(new Color(30, 34, 42));
+        setLayout(new BorderLayout(15, 15));
+        setBackground(new Color(13, 20, 35));
+        setBorder(new EmptyBorder(20, 20, 20, 20));
 
-        // Заголовок
         JLabel titleLabel = new JLabel(title);
-        titleLabel.setForeground(Color.WHITE);
-        titleLabel.setFont(
-                new Font("Arial", Font.BOLD, 20)
-        );
+        titleLabel.setForeground(new Color(85, 210, 255));
+        titleLabel.setFont(new Font("Arial", Font.BOLD, 23));
 
-        // Ресурсы
         resourcesLabel = new JLabel("Загрузка ресурсов...");
-        resourcesLabel.setForeground(
-                new Color(120, 220, 150)
-        );
-        resourcesLabel.setFont(
-                new Font("Arial", Font.BOLD, 14)
-        );
+        resourcesLabel.setForeground(new Color(80, 230, 170));
+        resourcesLabel.setFont(new Font("Arial", Font.BOLD, 14));
 
-        JPanel header = new JPanel(
-                new GridLayout(2, 1, 5, 5)
-        );
-
+        JPanel header = new JPanel(new GridLayout(2, 1, 5, 5));
         header.setOpaque(false);
         header.add(titleLabel);
         header.add(resourcesLabel);
 
         add(header, BorderLayout.NORTH);
 
-        // Основное содержимое
-        content = new JPanel(new BorderLayout());
+        content = new JPanel(new BorderLayout(10, 10));
         content.setOpaque(false);
-
         add(content, BorderLayout.CENTER);
-        content.add(createContent(), BorderLayout.CENTER);
 
-        // Статус
-        statusLabel = new JLabel(" ");
-        statusLabel.setForeground(Color.LIGHT_GRAY);
-
+        statusLabel = new JLabel("Система готова");
+        statusLabel.setForeground(new Color(130, 160, 190));
         add(statusLabel, BorderLayout.SOUTH);
 
-        // Таймер обновления
-        refreshTimer = new Timer(
-                1000,
-                e -> refreshData()
-        );
-
-        refreshTimer.start();
+        refreshTimer = new Timer(3000, e -> refreshData());
     }
 
-    // Получение основной панели содержимого
-    protected abstract JComponent createContent();
+    protected void setContent(JComponent component) {
+        content.removeAll();
+        content.add(component, BorderLayout.CENTER);
+        content.revalidate();
+        content.repaint();
+    }
 
-    // Обновление данных конкретной панели
+    // Оставляем для совместимости с существующими панелями.
+
+
     protected abstract void updateContent();
 
-    // Обновление ресурсов
     protected void updateResources(GameResource resources) {
-
         if (resources == null) {
             resourcesLabel.setText("Ресурсы недоступны");
             return;
         }
 
         resourcesLabel.setText(
-                "Энергия: " + resources.getEnergy()
-                        + "   |   Данные: " + resources.getDataPoints()
-                        + "   |   Металл: " + resources.getMetal()
+                "⚡ Энергия: " + resources.getEnergy()
+                        + "     ◈ Данные: " + resources.getDataPoints()
+                        + "     ◆ Металл: " + resources.getMetal()
         );
     }
 
-    // Загрузка ресурсов в фоновом потоке
     protected void refreshData() {
-
-        if (loading) {
-            return;
-        }
+        if (loading) return;
 
         loading = true;
 
         new SwingWorker<GameResource, Void>() {
 
             @Override
-            protected GameResource doInBackground()
-                    throws Exception {
-
+            protected GameResource doInBackground() throws Exception {
                 return gameService.collectResources(userId);
             }
 
             @Override
             protected void done() {
-
                 loading = false;
 
                 try {
-                    GameResource resources = get();
-
-                    updateResources(resources);
-
-                    // Обновление данных дочерней панели
+                    updateResources(get());
                     updateContent();
-
-                    statusLabel.setText("Данные обновлены");
+                    statusLabel.setText("Система синхронизирована");
 
                 } catch (Exception e) {
-
-                    statusLabel.setText(
-                            "Не удалось обновить данные"
-                    );
-
+                    statusLabel.setText("Ошибка обновления данных: "
+                            + e.getMessage());
                     e.printStackTrace();
                 }
             }
@@ -145,12 +116,17 @@ public abstract class BasePanel extends JPanel {
         }.execute();
     }
 
-    // Установка сообщения статуса
     protected void setStatus(String message) {
         statusLabel.setText(message);
     }
 
-    // Остановка панели при закрытии окна
+    public void startPanel() {
+        if (!refreshTimer.isRunning()) {
+            refreshTimer.start();
+        }
+        refreshData();
+    }
+
     public void stopPanel() {
         refreshTimer.stop();
     }

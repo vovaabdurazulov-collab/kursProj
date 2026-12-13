@@ -9,9 +9,6 @@ public class Main {
         SwingUtilities.invokeLater(() -> {
 
             try {
-                System.out.println("MAIN ЗАПУЩЕН!");
-
-                System.out.println("SWING ЗАПУЩЕН!");
 
                 UIManager.setLookAndFeel(
                         UIManager.getSystemLookAndFeelClassName()

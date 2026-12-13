@@ -7,6 +7,7 @@ import service.FavoriteService;
 import service.LanguageService;
 
 import javax.swing.*;
+import javax.swing.Timer;
 import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
@@ -14,11 +15,10 @@ import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.sql.SQLException;
-import java.util.List;
-import java.util.ArrayList;
-import java.util.Locale;
+import java.util.*;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
+import java.util.List;
 
 
 public class LanguageManagementPanel extends JPanel {
@@ -33,7 +33,7 @@ public class LanguageManagementPanel extends JPanel {
     private JTextField searchField;
 
     private List<ProgrammingLanguage> languages = new ArrayList<>();
-
+    private Set<Integer> favoriteIds = new HashSet<>();
     private final Color BACKGROUND = new Color(20, 25, 40);
     private final Color CARD = new Color(30, 38, 60);
     private final Color BLUE = new Color(65, 120, 230);
@@ -204,16 +204,48 @@ public class LanguageManagementPanel extends JPanel {
     // Загрузка языков
     private void loadLanguages() {
 
-        try {
+        cardsPanel.removeAll();
 
-            languages = service.getAll(user);
+        JLabel loading = new JLabel(
+                "Загрузка языков...",
+                SwingConstants.CENTER
+        );
 
-            filterLanguages();
+        loading.setForeground(SECONDARY);
 
-        } catch (Exception ex) {
+        cardsPanel.setLayout(new GridLayout(0, 2, 18, 18));
+        cardsPanel.add(loading);
 
-            showError(ex);
-        }
+        cardsPanel.revalidate();
+        cardsPanel.repaint();
+
+        SwingWorker<List<ProgrammingLanguage>, Void> worker =
+                new SwingWorker<>() {
+
+                    @Override
+                    protected List<ProgrammingLanguage> doInBackground()
+                            throws Exception {
+
+                        languages = service.getAll(user);
+
+                        favoriteIds = favoriteService.getFavoriteIds(user);
+
+                        return languages;
+                    }
+
+                    @Override
+                    protected void done() {
+                        try {
+                            languages = get();
+                            filterLanguages();
+
+                        } catch (Exception ex) {
+                            showError(ex);
+                        }
+                    }
+                };
+
+        worker.execute();
     }
 
     // Поиск
@@ -249,13 +281,15 @@ public class LanguageManagementPanel extends JPanel {
 
     // Отображение карточек
     private void displayCards(List<ProgrammingLanguage> list) {
-
         cardsPanel.removeAll();
 
+        int width = cardsPanel.getWidth();
+        int cardWidth = 280;
+        int columns = Math.max(1, width / cardWidth);
+
+        cardsPanel.setLayout(new GridLayout(0, columns, 18, 18));
+
         if (list.isEmpty()) {
-
-            cardsPanel.setLayout(new BorderLayout());
-
             JLabel empty = new JLabel(
                     "Языки программирования не найдены",
                     SwingConstants.CENTER
@@ -264,17 +298,11 @@ public class LanguageManagementPanel extends JPanel {
             empty.setForeground(SECONDARY);
             empty.setFont(new Font("Arial", Font.PLAIN, 17));
 
-            cardsPanel.add(empty, BorderLayout.CENTER);
-
+            cardsPanel.add(empty);
         } else {
-
-            cardsPanel.setLayout(new GridLayout(0, 1, 18, 18));
-
             for (ProgrammingLanguage language : list) {
                 cardsPanel.add(createLanguageCard(language));
             }
-
-            updateCardColumns();
         }
 
         cardsPanel.revalidate();
@@ -297,76 +325,60 @@ public class LanguageManagementPanel extends JPanel {
         ));
 
         // Верх карточки
-        JPanel header = new JPanel(new BorderLayout());
+        // Верх карточки
+        JPanel header = new JPanel();
+        header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));
         header.setOpaque(false);
 
+// Строка с названием и кнопкой избранного
+        JPanel titleRow = new JPanel(new BorderLayout(8, 0));
+        titleRow.setOpaque(false);
 
+// Название языка с переносом строк
+        JTextArea languageName = new JTextArea(language.getName());
+        languageName.setFont(new Font("Arial", Font.BOLD, 22));
+        languageName.setForeground(new Color(120, 180, 255));
+        languageName.setOpaque(false);
+        languageName.setEditable(false);
+        languageName.setFocusable(false);
+        languageName.setLineWrap(true);
+        languageName.setWrapStyleWord(true);
+        languageName.setRows(2);
+        languageName.setBorder(null);
 
-        // Кнопка избранного
+// Кнопка избранного
         JButton favoriteButton = new JButton();
 
-        try {
-            boolean favorite = favoriteService.isFavorite(
-                    user,
-                    language.getId()
-            );
-
-            favoriteButton.setText(favorite ? "♥" : "♡");
-
-        } catch (Exception ex) {
-            showError(ex);
-        }
+        boolean favorite = favoriteIds.contains(language.getId());
+        favoriteButton.setText(favorite ? "♥" : "♡");
 
         favoriteButton.setFont(new Font("Arial", Font.BOLD, 25));
         favoriteButton.setForeground(new Color(255, 85, 110));
         favoriteButton.setBackground(CARD);
         favoriteButton.setBorderPainted(false);
         favoriteButton.setFocusPainted(false);
-        favoriteButton.setCursor(
-                new Cursor(Cursor.HAND_CURSOR)
-        );
+        favoriteButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
 
+// Обработчик избранного — сохраняем твою логику
         favoriteButton.addActionListener(e -> {
-
             try {
+                int languageId = language.getId();
 
-                boolean favorite = favoriteService.isFavorite(
-                        user,
-                        language.getId()
-                );
-
-                if (favorite) {
-
-                    favoriteService.remove(
-                            user,
-                            language.getId()
-                    );
-
+                if (favoriteIds.contains(languageId)) {
+                    favoriteService.remove(user, languageId);
+                    favoriteIds.remove(languageId);
                     favoriteButton.setText("♡");
-
                 } else {
-
-                    favoriteService.add(
-                            user,
-                            language.getId()
-                    );
-
+                    favoriteService.add(user, languageId);
+                    favoriteIds.add(languageId);
                     favoriteButton.setText("♥");
                 }
-
             } catch (Exception ex) {
-
                 showError(ex);
             }
         });
 
-        JLabel languageName = new JLabel(language.getName());
-
-        languageName.setFont(new Font("Arial", Font.BOLD, 22));
-        languageName.setForeground(new Color(120, 180, 255));
-        languageName.setMinimumSize(new Dimension(0, 25));
-
-
+// Категория
         JLabel category = new JLabel(
                 " " + language.getCategoryName() + " "
         );
@@ -377,17 +389,18 @@ public class LanguageManagementPanel extends JPanel {
         category.setFont(new Font("Arial", Font.BOLD, 11));
         category.setBorder(new EmptyBorder(5, 8, 5, 8));
 
-        JPanel headerRight = new JPanel(
-                new FlowLayout(FlowLayout.RIGHT, 5, 0)
+        JPanel favoritePanel = new JPanel(
+                new FlowLayout(FlowLayout.RIGHT, 0, 0)
         );
+        favoritePanel.setOpaque(false);
+        favoritePanel.add(favoriteButton);
 
-        headerRight.setOpaque(false);
+        titleRow.add(languageName, BorderLayout.CENTER);
+        titleRow.add(favoritePanel, BorderLayout.EAST);
 
-        headerRight.add(favoriteButton);
-        headerRight.add(category);
-
-        header.add(languageName, BorderLayout.CENTER);
-        header.add(headerRight, BorderLayout.EAST);
+        header.add(titleRow);
+        header.add(Box.createVerticalStrut(8));
+        header.add(category);
         // Информация
         JPanel info = new JPanel();
         info.setOpaque(false);
@@ -1270,31 +1283,31 @@ public class LanguageManagementPanel extends JPanel {
     }
 
     private void updateCardColumns() {
-
-        if (cardsScroll == null || cardsPanel == null) {
+        if (cardsPanel == null || cardsScroll == null) {
             return;
         }
 
-        int availableWidth = cardsScroll.getViewport().getWidth();
+        int width = cardsScroll.getViewport().getExtentSize().width;
 
-        // Учитываем внутренние отступы карточной панели
-        int horizontalInsets = cardsPanel.getInsets().left
-                + cardsPanel.getInsets().right;
-
-        int width = availableWidth - horizontalInsets;
-
-        // Минимальная ширина карточки — 320 пикселей
-        int columns = width >= 320 * 2 + 18 ? 2 : 1;
-
-        GridLayout layout = (GridLayout) cardsPanel.getLayout();
-
-        if (layout.getColumns() != columns) {
-            cardsPanel.setLayout(new GridLayout(0, columns, 18, 18));
-            cardsPanel.revalidate();
-            cardsPanel.repaint();
+        if (width <= 0) {
+            return;
         }
-    }
 
+        int minCardWidth = 300;
+        int gap = 18;
+
+        int columns = Math.max(
+                1,
+                (width + gap) / (minCardWidth + gap)
+        );
+
+        cardsPanel.setLayout(
+                new GridLayout(0, columns, gap, gap)
+        );
+
+        cardsPanel.revalidate();
+        cardsPanel.repaint();
+    }
 
 
 }

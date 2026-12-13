@@ -8,7 +8,6 @@ import javax.swing.*;
 import java.awt.*;
 
 public class MainFrame extends JFrame {
-
     private final User user;
     private final UserStatusService statusService =
             new UserStatusService();
@@ -34,7 +33,16 @@ public class MainFrame extends JFrame {
         setTitle("Programming Reference");
         setSize(1100, 700);
         setLocationRelativeTo(null);
-        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
+
+        addWindowListener(new java.awt.event.WindowAdapter() {
+
+            @Override
+            public void windowClosing(java.awt.event.WindowEvent e) {
+                logout();
+            }
+        });
+
 
         createInterface();
     }
@@ -134,7 +142,7 @@ public class MainFrame extends JFrame {
                         this::showPrivateChats);
                 addMenuButton(sidebar, "Мой аккаунт",
                         this::showAccountSettings);
-                addMenuButton(sidebar, "🎮 Играть", this::showGame);
+
                 break;
 
             case "EDITOR":
@@ -147,10 +155,8 @@ public class MainFrame extends JFrame {
                         this::showGlobalChat);
                 addMenuButton(sidebar, "Личные сообщения",
                         this::showPrivateChats);
-
                 addMenuButton(sidebar, "Мой аккаунт",
                         this::showAccountSettings);
-                addMenuButton(sidebar, "🎮 Играть", this::showGame);
 
 
                 break;
@@ -168,7 +174,6 @@ public class MainFrame extends JFrame {
 
                 addMenuButton(sidebar, "Мой аккаунт",
                         this::showAccountSettings);
-                addMenuButton(sidebar, "🎮 Играть", this::showGame);
                 break;
 
             default:
@@ -272,8 +277,6 @@ public class MainFrame extends JFrame {
     }
 
 
-
-
     private void showMessage(String message) {
 
         JOptionPane.showMessageDialog(
@@ -296,6 +299,7 @@ public class MainFrame extends JFrame {
         contentPanel.revalidate();
         contentPanel.repaint();
     }
+
     private void showLanguageManagement() {
 
         contentPanel.removeAll();
@@ -367,6 +371,7 @@ public class MainFrame extends JFrame {
         profileLabel.revalidate();
         profileLabel.repaint();
     }
+
     private void showGame() {
 
         contentPanel.removeAll();
@@ -380,4 +385,17 @@ public class MainFrame extends JFrame {
         contentPanel.repaint();
     }
 
+    private void logout() {
+
+        if (heartbeatTimer != null) {
+            heartbeatTimer.stop();
+        }
+
+        statusService.setOffline(user);
+
+        dispose();
+        System.exit(0);
+
+
+    }
 }
